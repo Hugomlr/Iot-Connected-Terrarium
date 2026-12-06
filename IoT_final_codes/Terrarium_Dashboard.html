@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Terrarium — Monitoring &amp; Contrôle MQTT</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --accent-dim: rgba(34, 197, 94, 0.15);
+      --danger: #ef4444;
+      --danger-dim: rgba(239, 68, 68, 0.15);
+      --warn: #f59e0b;
+      --info: #38bdf8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.82rem;
+      background: rgba(239, 68, 68, 0.15);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+
+    .badge.connected {
+      background: var(--accent-dim);
+      color: #86efac;
+      border-color: rgba(34, 197, 94, 0.4);
+    }
+
+    .badge.neutral {
+      background: rgba(148, 163, 184, 0.15);
+      color: var(--muted);
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    .panel.alert-ko {
+      border-color: rgba(239, 68, 68, 0.6);
+      background: linear-gradient(0deg, var(--danger-dim), var(--danger-dim)), var(--card);
+    }
+
+    .panel.alert-ok {
+      border-color: rgba(34, 197, 94, 0.45);
+    }
+
+    .conn-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+
+    label {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+
+    button {
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.05s ease;
+    }
+
+    button:active {
+      transform: scale(0.99);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--info);
+      color: #082f49;
+    }
+
+    .btn-secondary {
+      background: #334155;
+      color: var(--text);
+    }
+
+    .btn-on {
+      background: var(--accent);
+      color: #052e16;
+    }
+
+    .btn-off {
+      background: #475569;
+      color: var(--text);
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .led-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .led-state {
+      font-weight: 600;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .alert-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .alert-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .alert-list li {
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fecaca;
+      font-weight: 600;
+      font-size: 0.92rem;
+    }
+
+    .alert-list li.none {
+      background: var(--accent-dim);
+      border-color: rgba(34, 197, 94, 0.4);
+      color: #86efac;
+    }
+
+    .alert-meta {
+      margin-top: 10px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+
+    .card-title {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .card-value {
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .card-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .bar {
+      height: 6px;
+      border-radius: 999px;
+      background: #0f172a;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--warn);
+      transition: width 0.3s ease;
+    }
+
+    .log-box {
+      background: #090d16;
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.8rem;
+      max-height: 180px;
+      overflow-y: auto;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Terrarium — Tableau de bord MQTT</h1>
+      </div>
+      <div class="meta">
+        <span id="statusBadge" class="badge">Déconnecté</span>
+        <span>Groupe : <strong id="valGroup">G1</strong></span>
+        <span>ID : <strong id="valId">—</strong></span>
+        <span>Dernière mise à jour : <strong id="lastUpdate">—</strong></span>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="conn-grid">
+        <div>
+          <label for="brokerHost">IP / Hôte du broker</label>
+          <input id="brokerHost" type="text" value="10.71.98.12" />
+        </div>
+        <div>
+          <label for="wsPort">Port WebSockets</label>
+          <input id="wsPort" type="number" value="9001" />
+        </div>
+        <div>
+          <label for="topicData">Topic données</label>
+          <input id="topicData" type="text" value="heltec/donnees" />
+        </div>
+        <div>
+          <label for="topicLed">Topic LED blanche</label>
+          <input id="topicLed" type="text" value="heltec/led" />
+        </div>
+        <div>
+          <label for="topicAlert">Topic alertes</label>
+          <input id="topicAlert" type="text" value="heltec/alerte" />
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button id="btnConnect" class="btn-primary" type="button">Connecter</button>
+          <button id="btnDisconnect" class="btn-secondary" type="button" disabled>Déconnecter</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="alertPanel">
+      <div class="alert-head">
+        <strong>Alertes terrarium</strong>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <span id="doorBadge" class="badge neutral">Porte : —</span>
+          <span id="alertBadge" class="badge neutral">En attente</span>
+        </div>
+      </div>
+      <ul id="alertList" class="alert-list">
+        <li class="none">Aucune alerte reçue pour l'instant</li>
+      </ul>
+      <div class="alert-meta">Dernière alerte reçue : <span id="alertTime">—</span></div>
+    </section>
+
+    <section class="panel">
+      <div class="controls-row">
+        <div>
+          <strong>LED blanche</strong>
+          <div class="led-state" id="ledStatusText">État inconnu (en attente de commande ou publication)</div>
+        </div>
+        <div class="led-actions">
+          <button id="btnLedOn" class="btn-on" type="button" disabled>Allumer (ON)</button>
+          <button id="btnLedOff" class="btn-off" type="button" disabled>Éteindre (OFF)</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="cards">
+      <div class="card">
+        <div class="card-title">Température air</div>
+        <div class="card-value"><span id="valTemp">—</span> °C</div>
+        <div class="card-sub">BME680</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Humidité</div>
+        <div class="card-value"><span id="valHum">—</span> %</div>
+        <div class="card-sub">BME680</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Pression</div>
+        <div class="card-value"><span id="valPres">—</span> hPa</div>
+        <div class="card-sub">BME680</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Résistance gaz</div>
+        <div class="card-value"><span id="valGas">—</span> kΩ</div>
+        <div class="card-sub">BME680</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Altitude estimée</div>
+        <div class="card-value"><span id="valAlt">—</span> m</div>
+        <div class="card-sub">BME680 (1013.25 hPa)</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Température IR (objet)</div>
+        <div class="card-value"><span id="valIr">—</span> °C</div>
+        <div class="card-sub">MLX90614</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Gaz MQ-9 (CO)</div>
+        <div class="card-value"><span id="valMq9">—</span> ppm</div>
+        <div class="card-sub">Capteur analogique MQ-9</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Éclairement</div>
+        <div class="card-value"><span id="valLux">—</span> lux</div>
+        <div class="card-sub">TMG3993 (estimation)</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Taux de luminosité</div>
+        <div class="card-value"><span id="valLum">—</span> %</div>
+        <div class="bar"><div class="bar-fill" id="lumBar"></div></div>
+        <div class="card-sub">TMG3993 (0–100 %)</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Effet Hall</div>
+        <div class="card-value"><span id="valHall">—</span> mV</div>
+        <div class="card-sub">Écart au repos (ΔmV) — aucun aimant = porte ouverte</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="card-title" style="margin-bottom: 8px;">Journal MQTT brut</div>
+      <div id="logBox" class="log-box"></div>
+    </section>
+  </div>
+
+  <script>
+    let client = null;
+
+    const el = (id) => document.getElementById(id);
+
+    function appendLog(line) {
+      const time = new Date().toLocaleTimeString("fr-FR");
+      const box = el("logBox");
+      box.textContent += `[${time}] ${line}\n`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function setConnectedUI(isConnected) {
+      const badge = el("statusBadge");
+      badge.textContent = isConnected ? "Connecté" : "Déconnecté";
+      badge.classList.toggle("connected", isConnected);
+
+      el("btnConnect").disabled = isConnected;
+      el("btnDisconnect").disabled = !isConnected;
+      el("btnLedOn").disabled = !isConnected;
+      el("btnLedOff").disabled = !isConnected;
+    }
+
+    function updateLedUI(rawPayload) {
+      const normalized = String(rawPayload).trim().toUpperCase();
+      if (normalized === "ON" || normalized === "1" || normalized === "TRUE") {
+        el("ledStatusText").textContent = `État : ALLUMÉE (${normalized})`;
+        el("ledStatusText").style.color = "#86efac";
+      } else if (normalized === "OFF" || normalized === "0" || normalized === "FALSE") {
+        el("ledStatusText").textContent = `État : ÉTEINTE (${normalized})`;
+        el("ledStatusText").style.color = "#cbd5e1";
+      } else {
+        el("ledStatusText").textContent = `Message reçu : ${rawPayload}`;
+        el("ledStatusText").style.color = "#fde68a";
+      }
+    }
+
+    function updateTelemetry(data) {
+      if (data.group !== undefined) el("valGroup").textContent = data.group;
+      if (data.id !== undefined) el("valId").textContent = data.id;
+      if (data.temperature !== undefined) el("valTemp").textContent = Number(data.temperature).toFixed(2);
+      if (data.humidity !== undefined) el("valHum").textContent = Number(data.humidity).toFixed(2);
+      if (data.pressure !== undefined) el("valPres").textContent = Number(data.pressure).toFixed(2);
+      if (data.gas !== undefined) el("valGas").textContent = Number(data.gas).toFixed(2);
+      if (data.altitude !== undefined) el("valAlt").textContent = Number(data.altitude).toFixed(2);
+      if (data.tmpinfrarouge !== undefined) el("valIr").textContent = Number(data.tmpinfrarouge).toFixed(2);
+      if (data.mq9 !== undefined) el("valMq9").textContent = Number(data.mq9).toFixed(1);
+      if (data.lux !== undefined) el("valLux").textContent = Number(data.lux).toFixed(0);
+      if (data.luminosite !== undefined) {
+        const pct = Math.max(0, Math.min(100, Number(data.luminosite)));
+        el("valLum").textContent = pct.toFixed(1);
+        el("lumBar").style.width = pct + "%";
+      }
+      if (data.effet_hall !== undefined) el("valHall").textContent = Number(data.effet_hall).toFixed(1);
+
+      el("lastUpdate").textContent = new Date().toLocaleTimeString("fr-FR");
+    }
+
+    // Affiche l'alerte publiée par la carte réceptrice sur heltec/alerte
+    // Format attendu : {"groupe":"G1","id":"12","statut":"ALERTE","porte":"OUVERTE","alertes":["Porte OUVERTE","Temp 32.4C HAUT"]}
+    // Un texte brut est aussi accepté (affiché tel quel comme alerte).
+    function updateAlert(rawPayload) {
+      let data;
+      try {
+        data = JSON.parse(rawPayload);
+      } catch (e) {
+        const text = String(rawPayload).trim();
+        const isOk = text === "" || text.toUpperCase() === "OK";
+        data = { statut: isOk ? "OK" : "ALERTE", alertes: isOk ? [] : [text] };
+      }
+
+      const list = Array.isArray(data.alertes) ? data.alertes : [];
+      const isAlert = String(data.statut || "").toUpperCase() === "ALERTE" || list.length > 0;
+
+      const panel = el("alertPanel");
+      panel.classList.toggle("alert-ko", isAlert);
+      panel.classList.toggle("alert-ok", !isAlert);
+
+      const badge = el("alertBadge");
+      badge.textContent = isAlert ? `ALERTE (${list.length || 1})` : "Tout est OK";
+      badge.classList.remove("neutral");
+      badge.classList.toggle("connected", !isAlert);
+
+      const ul = el("alertList");
+      ul.innerHTML = "";
+      if (!isAlert) {
+        const li = document.createElement("li");
+        li.className = "none";
+        li.textContent = "Aucune alerte : tous les capteurs sont dans la plage";
+        ul.appendChild(li);
+      } else {
+        list.forEach((a) => {
+          const li = document.createElement("li");
+          li.textContent = a;
+          ul.appendChild(li);
+        });
+      }
+
+      if (data.porte !== undefined) {
+        const open = String(data.porte).toUpperCase() === "OUVERTE";
+        const door = el("doorBadge");
+        door.textContent = `Porte : ${open ? "OUVERTE" : "fermée"}`;
+        door.classList.remove("neutral");
+        door.classList.toggle("connected", !open);
+      }
+
+      el("alertTime").textContent = new Date().toLocaleTimeString("fr-FR");
+    }
+
+    function connectMQTT() {
+      if (client) {
+        client.end(true);
+        client = null;
+      }
+
+      const host = el("brokerHost").value.trim();
+      const port = el("wsPort").value.trim();
+      const topicData = el("topicData").value.trim();
+      const topicLed = el("topicLed").value.trim();
+      const topicAlert = el("topicAlert").value.trim();
+
+      if (!host || !port) {
+        appendLog("Erreur : renseignez l'hôte et le port WebSockets.");
+        return;
+      }
+
+      const url = `ws://${host}:${port}`;
+      const clientId = "web-terrarium-" + Math.random().toString(16).slice(2, 8);
+
+      appendLog(`Connexion à ${url} (${clientId})...`);
+
+      client = mqtt.connect(url, {
+        clientId,
+        clean: true,
+        connectTimeout: 4000,
+        reconnectPeriod: 3000
+      });
+
+      client.on("connect", () => {
+        setConnectedUI(true);
+        appendLog("Connecté au broker MQTT.");
+
+        [topicData, topicLed, topicAlert].forEach((t) => {
+          if (!t) return;
+          client.subscribe(t, (err) => {
+            if (err) appendLog(`Erreur abonnement ${t} : ${err.message}`);
+            else appendLog(`Abonné à ${t}`);
+          });
+        });
+      });
+
+      client.on("message", (topic, payload) => {
+        const msgStr = payload.toString();
+        appendLog(`[${topic}] ${msgStr}`);
+
+        if (topic === el("topicLed").value.trim()) {
+          updateLedUI(msgStr);
+          return;
+        }
+
+        if (topic === el("topicAlert").value.trim()) {
+          updateAlert(msgStr);
+          return;
+        }
+
+        if (topic === el("topicData").value.trim()) {
+          try {
+            const parsed = JSON.parse(msgStr);
+            updateTelemetry(parsed);
+          } catch (e) {
+            appendLog(`JSON invalide reçu sur ${topic} : ${e.message}`);
+          }
+        }
+      });
+
+      client.on("error", (err) => {
+        appendLog(`Erreur MQTT : ${err.message}`);
+      });
+
+      client.on("offline", () => {
+        setConnectedUI(false);
+        appendLog("Broker hors ligne / connexion interrompue.");
+      });
+
+      client.on("close", () => {
+        setConnectedUI(false);
+      });
+    }
+
+    function disconnectMQTT() {
+      if (client) {
+        client.end(true);
+        client = null;
+      }
+      setConnectedUI(false);
+      appendLog("Déconnecté manuellement.");
+    }
+
+    function sendLedCommand(state) {
+      const topicLed = el("topicLed").value.trim();
+      if (!client || !client.connected) {
+        appendLog("Impossible d'envoyer : MQTT non connecté.");
+        return;
+      }
+      client.publish(topicLed, state, { retain: true }, (err) => {
+        if (err) {
+          appendLog(`Échec publication sur ${topicLed} : ${err.message}`);
+        } else {
+          appendLog(`Envoyé [${topicLed}] -> ${state}`);
+          updateLedUI(state);
+        }
+      });
+    }
+
+    el("btnConnect").addEventListener("click", connectMQTT);
+    el("btnDisconnect").addEventListener("click", disconnectMQTT);
+    el("btnLedOn").addEventListener("click", () => sendLedCommand("ON"));
+    el("btnLedOff").addEventListener("click", () => sendLedCommand("OFF"));
+
+    setConnectedUI(false);
+  </script>
+</body>
+</html>
