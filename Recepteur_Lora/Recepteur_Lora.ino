@@ -34,13 +34,12 @@
 #define SF        7
 #define GROUPE    "G1"
 
-// ---------- Point d'acces WiFi de la carte (serveur web local) ----------
-#define WIFI_NOM  "LoRa-Serveur-G1"
-#define WIFI_MDP  "12345678"
+#define WIFI_NOM  ""
+#define WIFI_MDP  ""
 
 // ---------- WiFi a rejoindre pour atteindre le broker MQTT (A REMPLIR) ----------
-#define WIFI_STA_NOM "NOM_DU_WIFI"
-#define WIFI_STA_MDP "MOT_DE_PASSE_DU_WIFI"
+#define WIFI_STA_NOM "OnePlus 13"
+#define WIFI_STA_MDP "Telemetrie"
 
 // ---------- MQTT ----------
 #define MQTT_IP      "10.71.98.12"

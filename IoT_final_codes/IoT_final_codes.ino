@@ -292,106 +292,84 @@ void publishMQTT() {
 
 // TMG3993 (LUX AND LUMINOSITY POURCENTAGE)
 
+// TMG3993 - LIGHT SENSOR
+
+
 void TMG(bool init = false) {
-  static bool initialized = false;
+
   static unsigned long lastRead = 0;
 
-  auto writeReg = [](uint8_t reg, uint8_t value) {
-    Wire1.beginTransmission(TMG_ADDR);
-    Wire1.write(reg);
-    Wire1.write(value);
-    return Wire1.endTransmission() == 0;
-  };
-
-  auto readReg = [](uint8_t reg, uint8_t &value) {
-    Wire1.beginTransmission(TMG_ADDR);
-    Wire1.write(reg);
-
-    if (Wire1.endTransmission(false) != 0) {
-      return false;
-    }
-
-    if (Wire1.requestFrom((uint8_t)TMG_ADDR, (uint8_t)1) != 1) {
-      return false;
-    }
-
-    value = Wire1.read();
-    return true;
-  };
-
-  // Lecture 16 bits (octet bas puis octet haut) en mode auto-incrément (0xA0 | registre)
-  auto readClear = [](uint16_t &value) {
-    Wire1.beginTransmission(TMG_ADDR);
-    Wire1.write(0xA0 | 0x14);   // CDATAL
-
-    if (Wire1.endTransmission(false) != 0) {
-      return false;
-    }
-
-    if (Wire1.requestFrom((uint8_t)TMG_ADDR, (uint8_t)2) != 2) {
-      return false;
-    }
-
-    uint8_t lo = Wire1.read();
-    uint8_t hi = Wire1.read();
-    value = ((uint16_t)hi << 8) | lo;
-    return true;
-  };
-
+  // Initialize sensor
   if (init) {
-    initialized = false;
-    tmgOk = false;
-
     Wire1.beginTransmission(TMG_ADDR);
-
+    Wire1.write(0x80);
+    Wire1.write(0x01);  // Power ON
     if (Wire1.endTransmission() != 0) {
-      Serial.println("TMG3993 not detected");
+      tmgOk = false;
       return;
     }
 
-    writeReg(0x80, 0x00);          // tout éteint
-    writeReg(0x81, TMG_ATIME);     // temps d'intégration lumière
-    writeReg(0x82, 0xFF);
-    writeReg(0x8E, 0x8F);
-    writeReg(0x8F, 0x08);          // gain lumière 1x
-    writeReg(0x80, 0x03);          // PON + AEN (mesure de lumière activée)
+    Wire1.beginTransmission(TMG_ADDR);
+    Wire1.write(0x81);
+    Wire1.write(TMG_ATIME);
+    if (Wire1.endTransmission() != 0) {
+      tmgOk = false;
+      return;
+    }
 
-    delay(10);
+    Wire1.beginTransmission(TMG_ADDR);
+    Wire1.write(0x8F);
+    Wire1.write(0x00);  // Gain x1
+    if (Wire1.endTransmission() != 0) {
+      tmgOk = false;
+      return;
+    }
 
-    initialized = true;
+    Wire1.beginTransmission(TMG_ADDR);
+    Wire1.write(0x80);
+    Wire1.write(0x03);  // Enable ALS
+    if (Wire1.endTransmission() != 0) {
+      tmgOk = false;
+      return;
+    }
+
+    delay(250);
     tmgOk = true;
-
-    Serial.println("TMG3993 initialized");
     return;
   }
 
-  if (!initialized || !tmgOk) return;
+  if (!tmgOk || millis() - lastRead < TMG_INTERVAL) return;
+  lastRead = millis();
 
-  unsigned long now = millis();
+  // Check if new data is available
+  Wire1.beginTransmission(TMG_ADDR);
+  Wire1.write(0x93);
+  if (Wire1.endTransmission(false) != 0) return;
+  if (Wire1.requestFrom((uint8_t)TMG_ADDR, (uint8_t)1) != 1) return;
 
-  if (now - lastRead < TMG_INTERVAL) return;
+  uint8_t status = Wire1.read();
+  if (!(status & 0x01)) return;
 
-  lastRead = now;
+  // Read clear channel
+  Wire1.beginTransmission(TMG_ADDR);
+  Wire1.write(0x94);
+  if (Wire1.endTransmission(false) != 0) return;
+  if (Wire1.requestFrom((uint8_t)TMG_ADDR, (uint8_t)2) != 2) return;
 
-  uint8_t status = 0;
+  uint8_t lowByte = Wire1.read();
+  uint8_t highByte = Wire1.read();
 
-  // bit 0 de STATUS (0x93) = AVALID : mesure de lumière prête
-  if (readReg(0x93, status) && (status & 0x01)) {
-    uint16_t c = 0;
+  clearRaw = ((uint16_t)highByte << 8) | lowByte;
 
-    if (readClear(c)) {
-      clearRaw = c;
+  // Calculate lux and brightness
+  luxValue = (float)clearRaw / TMG_LUX_COEF;
 
-      float integrationMs = 2.78f * TMG_ATIME_CYCLES;
+  if (luxValue > TMG_LUX_MAX) luxValue = TMG_LUX_MAX;
 
-      luxValue = ((float)clearRaw / (integrationMs * TMG_AGAIN)) * TMG_LUX_COEF;
+  lightPercent = (luxValue / TMG_LUX_MAX) * 100.0f;
 
-      lightPercent = (luxValue / TMG_LUX_MAX) * 100.0f;
-
-      if (lightPercent > 100.0f) lightPercent = 100.0f;
-      if (lightPercent < 0.0f) lightPercent = 0.0f;
-    }
-  }
+  if (lightPercent > 100.0f) lightPercent = 100.0f;
+  if (lightPercent < 0.0f) lightPercent = 0.0f;
 }
 
 // BME680
