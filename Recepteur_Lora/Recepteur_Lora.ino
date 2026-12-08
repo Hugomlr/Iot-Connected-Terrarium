@@ -1,9 +1,9 @@
-// TD IoT - Partie 4 : carte RECEPTRICE + serveur web + alertes MQTT
-// Version terrarium : affichage de toutes les mesures, LED verte/rouge selon les plages,
-// page OLED des capteurs hors plage, detection d'ouverture de porte (capteur Hall)
-// et publication des alertes sur le broker MQTT (topic heltec/alerte).
+// IoT lab - Part 4: RECEIVER board + web server + MQTT alerts
+// Terrarium version: display all readings, green/red LEDs by range,
+// OLED page for out-of-range sensors, door open detection (Hall sensor)
+// and publish alerts to MQTT broker (topic heltec/alerte).
 //
-// Bibliotheque a installer : PubSubClient (Nick O'Leary)
+// Library to install: PubSubClient (Nick O'Leary)
 #include <Wire.h>
 #include <SPI.h>
 #include <WiFi.h>
@@ -13,7 +13,7 @@
 #include <Adafruit_SSD1306.h>
 #include <RadioLib.h>
 
-// ---------- Broches ----------
+// PINS CONFIGURATION
 #define OLED_SDA 17
 #define OLED_SCL 18
 #define OLED_RST 21
@@ -29,7 +29,7 @@
 #define LORA_BUSY 13
 #define LORA_DIO1 14
 
-// ---------- Réglages LoRa ----------
+// LORA SETTINGS
 #define FREQUENCE 868.1
 #define SF        7
 #define GROUPE    "G1"
@@ -37,35 +37,35 @@
 #define WIFI_NOM  ""
 #define WIFI_MDP  ""
 
-// ---------- WiFi a rejoindre pour atteindre le broker MQTT (A REMPLIR) ----------
+// WiFi network to join to reach MQTT broker (TO FILL IN)
 #define WIFI_STA_NOM "OnePlus 13"
 #define WIFI_STA_MDP "Telemetrie"
 
-// ---------- MQTT ----------
+// MQTT
 #define MQTT_IP      "10.71.98.12"
-#define MQTT_PORT    1883            // port MQTT classique (le HTML utilise 9001 en WebSockets)
+#define MQTT_PORT    1883            // Standard MQTT port (HTML uses 9001 over WebSockets)
 #define TOPIC_ALERTE "heltec/alerte"
 
-// ---------- Plages acceptables pour le terrarium (a ajuster selon l'espece) ----------
-#define TEMP_MIN     22.0   // °C  (temperature air BME680)
+// ACCEPTABLE RANGES FOR TERRARIUM (adjust per species)
+#define TEMP_MIN     22.0   // C (BME680 air temperature)
 #define TEMP_MAX     30.0
 #define HUM_MIN      50.0   // %
 #define HUM_MAX      80.0
 #define PRES_MIN     980.0  // hPa
 #define PRES_MAX     1040.0
-#define GAZ_MIN      10.0   // kOhm (BME680 : resistance basse = air charge en composes volatils)
+#define GAZ_MIN      10.0   // kOhm (BME680: low resistance = air loaded with VOCs)
 #define GAZ_MAX      1000.0
-#define CO2_MIN      0.0    // ppm (capteur de gaz MQ9)
+#define CO2_MIN      0.0    // ppm (MQ9 gas sensor)
 #define CO2_MAX      1000.0
-#define TIR_MIN      22.0   // °C  (temperature IR de l'objet vise)
+#define TIR_MIN      22.0   // C (target object IR temperature)
 #define TIR_MAX      35.0
 
-// Capteur Hall : |ecart| en mV en dessous de ce seuil = aucun aimant detecte = porte OUVERTE
-// (a calibrer en regardant la valeur "Hall" porte fermee puis porte ouverte)
+// Hall sensor: |delta| in mV below threshold = no magnet detected = door OPEN
+// (calibrate by checking "Hall" value with door closed then door open)
 #define HALL_SEUIL_MV 50.0
 
-// ---------- Affichage ----------
-#define NB_PAGES        3       // 0 : mesures 1, 1 : mesures 2, 2 : alertes
+// DISPLAY
+#define NB_PAGES        3       // 0: readings 1, 1: readings 2, 2: alerts
 #define DUREE_PAGE_MS   3000
 #define MAX_ALERTES     7
 
@@ -75,26 +75,26 @@ WebServer serveur(80);
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 
-// Dernières valeurs reçues
+// Latest received values
 String numero = "--", temperature = "--", humidite = "--", pression = "--", gaz = "--";
 String altitude = "", proximite = "", bpm = "";
 String CO2_ppm = "", temp_ir = "", hall = "";
 float rssi = 0;
 unsigned long dernierMessage = 0;
 
-// Alertes (capteurs hors plage + porte)
+// Alerts (out-of-range sensors + door)
 String alertes[MAX_ALERTES];
 int nbAlertes = 0;
 bool porteOuverte = false;
 
-// Page affichée sur l'OLED
+// Current OLED page
 int pageCourante = 0;
 unsigned long dernierChangementPage = 0;
 
 // MQTT
 unsigned long derniereTentativeMqtt = 0;
 
-// Indispensable : volatile pour la variable modifiée dans l'interruption
+// Required: volatile for variable modified in ISR
 volatile bool messageRecu = false;
 
 void IRAM_ATTR quandMessageRecu() {
@@ -112,7 +112,7 @@ String morceau(String texte, int n) {
   return texte.substring(debut, fin);
 }
 
-// ---------- Verification des plages ----------
+// RANGE CHECKING
 void verifier(const char* nom, String val, float mini, float maxi, const char* unite, int dec) {
   if (val.length() == 0 || val == "--") return;
   if (nbAlertes >= MAX_ALERTES) return;
@@ -126,7 +126,7 @@ void verifier(const char* nom, String val, float mini, float maxi, const char* u
 
 void mettreAJourLeds() {
   if (dernierMessage == 0) {
-    // Rien recu : les deux LED eteintes
+    // Nothing received: both LEDs off
     digitalWrite(led_rouge, LOW);
     digitalWrite(led_verte, LOW);
   } else if (nbAlertes > 0) {
@@ -141,7 +141,7 @@ void mettreAJourLeds() {
 void evaluerAlertes() {
   nbAlertes = 0;
 
-  // Porte : aucun aimant detecte (ecart Hall quasi nul) = porte ouverte
+  // Door: no magnet detected (near-zero Hall delta) = door open
   porteOuverte = false;
   if (hall.length() > 0 && hall != "--") {
     porteOuverte = fabs(hall.toFloat()) < HALL_SEUIL_MV;
@@ -157,7 +157,7 @@ void evaluerAlertes() {
   mettreAJourLeds();
 }
 
-// ---------- MQTT ----------
+// MQTT
 void publierAlerte() {
   if (!mqtt.connected()) return;
 
@@ -172,7 +172,7 @@ void publierAlerte() {
   }
   json += "]}";
 
-  // retain = true : le tableau de bord recoit la derniere alerte des qu'il se connecte
+  // retain = true: dashboard receives latest alert upon connecting
   bool ok = mqtt.publish(TOPIC_ALERTE, json.c_str(), true);
   Serial.println(String("MQTT ") + TOPIC_ALERTE + (ok ? " <- " : " ECHEC : ") + json);
 }
@@ -195,7 +195,7 @@ void gererMqtt() {
   }
 }
 
-// ---------- Page web ----------
+// WEB SERVER
 void pageWeb() {
   String page = "<!DOCTYPE html><html><head><meta charset='utf-8'>";
   page += "<meta name='viewport' content='width=device-width, initial-scale=1'>";
@@ -210,7 +210,7 @@ void pageWeb() {
     page += "<p>Aucun message recu pour l'instant</p>";
   } else {
     page += "<p>Dernier message : il y a " + String((millis() - dernierMessage) / 1000) + " s";
-    page += " (n&deg; " + numero + ")<br>LoRa RSSI : " + String(rssi, 0) + " dBm</p>";
+    page += " (n° " + numero + ")<br>LoRa RSSI : " + String(rssi, 0) + " dBm</p>";
 
     if (nbAlertes == 0) {
       page += "<p class='val ok'>Terrarium : tout est OK</p>";
@@ -220,7 +220,7 @@ void pageWeb() {
     }
 
     page += "<p class='val'>Porte : " + String(porteOuverte ? "OUVERTE" : "fermee") + "</p>";
-    page += "<p class='val'>Temperature : " + temperature + " &deg;C</p>";
+    page += "<p class='val'>Temperature : " + temperature + " °C</p>";
     page += "<p class='val'>Humidite : " + humidite + " %</p>";
     page += "<p class='val'>Pression : " + pression + " hPa</p>";
     page += "<p class='val'>Gaz : " + gaz + " kOhm</p>";
@@ -228,7 +228,7 @@ void pageWeb() {
     if (proximite != "") page += "<p class='val'>Proximite : " + proximite + "</p>";
     if (bpm != "" && bpm != "0") page += "<p class='val'>Coeur : " + bpm + " bpm</p>";
     page += "<p class='val'>CO2 : " + CO2_ppm + " ppm</p>";
-    page += "<p class='val'>Temperature (IR) : " + temp_ir + " &deg;C</p>";
+    page += "<p class='val'>Temperature (IR) : " + temp_ir + " °C</p>";
     page += "<p class='val'>Hall value : " + hall + " mV</p>";
   }
   page += "</body></html>";
@@ -236,7 +236,7 @@ void pageWeb() {
   serveur.send(200, "text/html", page);
 }
 
-// ---------- Ecran OLED ----------
+// OLED DISPLAY
 void afficherEcran() {
   ecran.clearDisplay();
   ecran.setCursor(0, 0);
@@ -250,27 +250,27 @@ void afficherEcran() {
     ecran.println("En attente de");
     ecran.println("donnees...");
   } else {
-    // Entête : numéro de message, RSSI, numéro de page
+    // Header: message ID, RSSI, page index
     ecran.printf("#%-3s %0.0fdBm  %d/%d\n", numero.c_str(), rssi, pageCourante + 1, NB_PAGES);
     ecran.drawLine(0, 9, 127, 9, SSD1306_WHITE);
     ecran.setCursor(0, 11);
 
     if (pageCourante == 0) {
-      // Page 1 : mesures de l'environnement
+      // Page 1: environmental readings
       ecran.printf("T:%sC  H:%s%%\n", temperature.c_str(), humidite.c_str());
       ecran.printf("P:%s hPa\n", pression.c_str());
       ecran.printf("Gaz:%s kOhm\n", gaz.c_str());
       ecran.printf("Alt:%s m\n", altitude.c_str());
       ecran.printf("Prox:%s\n", proximite.c_str());
     } else if (pageCourante == 1) {
-      // Page 2 : autres capteurs
+      // Page 2: other sensors
       ecran.printf("BPM:%s\n", bpm.c_str());
       ecran.printf("CO2:%s ppm\n", CO2_ppm.c_str());
       ecran.printf("T IR:%s C\n", temp_ir.c_str());
       ecran.printf("Hall:%s mV\n", hall.c_str());
       ecran.printf("Porte:%s\n", porteOuverte ? "OUVERTE" : "fermee");
     } else {
-      // Page 3 : capteurs hors plage
+      // Page 3: out-of-range sensors
       if (nbAlertes == 0) {
         ecran.println("Terrarium : OK");
         ecran.println();
@@ -278,7 +278,7 @@ void afficherEcran() {
         ecran.println("sont dans la plage");
       } else {
         ecran.printf("ALERTE (%d) :\n", nbAlertes);
-        int aAfficher = min(nbAlertes, 5);   // 5 lignes max a l'ecran
+        int aAfficher = min(nbAlertes, 5);   // Up to 5 lines on screen
         for (int i = 0; i < aAfficher; i++) {
           ecran.println(alertes[i]);
         }
@@ -292,9 +292,9 @@ void afficherEcran() {
 void setup() {
   Serial.begin(115200);
 
-  // 1. Activation alimentation (VEXT) et séquence Reset de l'OLED
+  // 1. Enable power (VEXT) and OLED reset sequence
   pinMode(VEXT, OUTPUT);
-  digitalWrite(VEXT, LOW); // Active le régulateur VEXT (Heltec)
+  digitalWrite(VEXT, LOW); // Enable VEXT regulator (Heltec)
   delay(100);
   pinMode(led_rouge, OUTPUT);
   pinMode(led_verte, OUTPUT);
@@ -313,7 +313,7 @@ void setup() {
   ecran.setTextColor(SSD1306_WHITE);
   ecran.setTextSize(1);
 
-  // 2. Initialisation LoRa
+  // 2. Initialize LoRa
   SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_NSS);
   int etat = radio.begin(FREQUENCE);
   if (etat != RADIOLIB_ERR_NONE) {
@@ -328,10 +328,10 @@ void setup() {
   radio.setPacketReceivedAction(quandMessageRecu);
   radio.startReceive();
 
-  // 3. WiFi : point d'acces local (serveur web) + connexion au WiFi du broker MQTT
+  // 3. WiFi: local AP (web server) + connection to MQTT broker WiFi
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(WIFI_NOM, WIFI_MDP);
-  WiFi.begin(WIFI_STA_NOM, WIFI_STA_MDP);   // non bloquant : la connexion se fait en tache de fond
+  WiFi.begin(WIFI_STA_NOM, WIFI_STA_MDP);   // Non-blocking: connects in background
   serveur.on("/", pageWeb);
   serveur.begin();
 
@@ -356,7 +356,7 @@ void loop() {
     if (etat == RADIOLIB_ERR_NONE) {
       Serial.println("Recu : " + message);
 
-      // Format : GROUPE,id,temp,hum,pression,gaz,altitude,proximite,bpm,mq9Ppm,irObjectTemp,hallDeltaMv
+      // Format: GROUPE,id,temp,hum,pression,gaz,altitude,proximite,bpm,mq9Ppm,irObjectTemp,hallDeltaMv
       if (morceau(message, 0) == GROUPE) {
         numero      = morceau(message, 1);
         temperature = morceau(message, 2);
@@ -372,8 +372,8 @@ void loop() {
         rssi        = radio.getRSSI();
         dernierMessage = millis();
 
-        evaluerAlertes();   // met aussi a jour les LED
-        publierAlerte();    // envoi sur heltec/alerte
+        evaluerAlertes();   // Also updates LEDs
+        publierAlerte();    // Publish to heltec/alerte
         afficherEcran();
       }
     } else {
@@ -383,7 +383,7 @@ void loop() {
     radio.startReceive();
   }
 
-  // Changement automatique de page toutes les DUREE_PAGE_MS
+  // Auto-switch page every DUREE_PAGE_MS
   if (millis() - dernierChangementPage >= DUREE_PAGE_MS) {
     dernierChangementPage = millis();
     if (dernierMessage != 0) pageCourante = (pageCourante + 1) % NB_PAGES;

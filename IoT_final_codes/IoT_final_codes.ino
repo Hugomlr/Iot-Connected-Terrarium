@@ -1,4 +1,4 @@
-//LIBRARIES
+// LIBRARIES
 #include <Wire.h>
 #include <SPI.h>
 #include <Adafruit_Sensor.h>
@@ -9,23 +9,23 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 
-// PINS CONFIGURATION 
+// PINS CONFIGURATION
 
 // Sensors
-#define MQ9_PIN 2       // MQ9 gaz sensor 
-#define HALL_PIN 3      // Hall effect sensor analogic output A0
-#define led_blanche 4   // White LED, control on the MQTT websocket
-#define I2C_SDA 42    //I²C For the screen, TMG3993, BME680, IR TMP sensor
+#define MQ9_PIN 2       // MQ9 gas sensor
+#define HALL_PIN 3      // Hall effect sensor analog output A0
+#define led_blanche 4   // White LED controlled via MQTT websocket
+#define I2C_SDA 42      // I2C for screen, TMG3993, BME680, IR temp sensor
 #define I2C_SCL 41
 #define TMG_ADDR 0x39
-#define MLX_ADDR 0x5A   // capteur température infrarouge MLX90614 (I2C)
+#define MLX_ADDR 0x5A   // MLX90614 infrared temperature sensor (I2C)
 
-// TMG3993 : LIGHT SENSOR (From example TMG3993 library)
-#define TMG_ATIME 0xC0         
+// TMG3993 - LIGHT SENSOR (from example TMG3993 library)
+#define TMG_ATIME 0xC0
 #define TMG_ATIME_CYCLES 64
-#define TMG_AGAIN 1.0f          
-#define TMG_LUX_COEF 10.0f      
-#define TMG_LUX_MAX 1000.0f     
+#define TMG_AGAIN 1.0f
+#define TMG_LUX_COEF 10.0f
+#define TMG_LUX_MAX 1000.0f
 
 // OLED
 #define SDA_OLED 17
@@ -36,10 +36,10 @@
 #define SEALEVELPRESSURE_HPA 1013.25f
 
 // MQ-9
-#define MQ9_VCC 5.0f            // Vcc of MQ9 in  (V)
-#define MQ9_RL 10000.0f         // charge resistor in (ohm)
-#define MQ9_DIVIDER 1.5f        // pont diviseur sur l'entrée A0
-#define MQ9_CLEAN_AIR_RATIO 9.6f // Rs/R0 dans l'air pur (datasheet MQ-9)
+#define MQ9_VCC 5.0f             // MQ9 Vcc (V)
+#define MQ9_RL 10000.0f          // Load resistor (ohm)
+#define MQ9_DIVIDER 1.5f         // Voltage divider on input A0
+#define MQ9_CLEAN_AIR_RATIO 9.6f // Rs/R0 in clean air (MQ-9 datasheet)
 #define MQ9_CALIB_SAMPLES 50
 #define MQ9_OVERSAMPLE 16
 
@@ -75,14 +75,14 @@
 #define GROUPE "G1"
 
 // WIFI
-const char* ssid = "OnePlus 13"; //Get the wifi from my phone
+const char* ssid = "OnePlus 13"; // Get WiFi from phone hotspot
 const char* password = "Telemetrie";
 
 // MQTT
-const char* mqtt_server = "10.71.98.12"; 
+const char* mqtt_server = "10.71.98.12";
 const int mqtt_port = 1883;
-const char* mqtt_topic = "heltec/donnees";  //MQTT repository where the data is transferred 
-const char* mqtt_topic_led = "heltec/led";   // Read the MQTT repository to ON/OFF the LED
+const char* mqtt_topic = "heltec/donnees"; // MQTT topic where sensor data is sent
+const char* mqtt_topic_led = "heltec/led"; // MQTT topic to turn LED ON/OFF
 
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
@@ -92,12 +92,12 @@ unsigned long lastMQTTReconnect = 0;
 
 int mqttReadingID = 0;
 
-//OBJECTS
+// OBJECTS
 
-//Lora
+// LoRa
 SX1262 radio = new Module(LoRa_NSS,DIO1,LoRa_RST,LoRa_BUSY);
 
-//I²C wire
+// I2C wire
 static SSD1306Wire display(0x3c,500000,SDA_OLED,SCL_OLED,GEOMETRY_128_64,RST_OLED);
 Adafruit_BME680 bme(&Wire1);
 
@@ -116,27 +116,27 @@ bool bmeOk = false;
 bool bmeHasData = false;
 bool bmeReading = false;
 
-// TMG3993 (lumière)
-uint16_t clearRaw = 0;      // comptage brut du canal "clear"
-float luxValue = 0;         // éclairement estimé (lux)
-float lightPercent = 0;     // taux de luminosité (0-100 %)
+// TMG3993 (light)
+uint16_t clearRaw = 0;      // Raw count of the clear channel
+float luxValue = 0;         // Estimated illuminance (lux)
+float lightPercent = 0;     // Brightness percentage (0-100%)
 
 // MQ-9
-float mq9Mv = 0;        // tension lue sur la pin (mV)
-float mq9Rs = 0;        // résistance du capteur (ohms)
-float mq9R0 = 0;        // résistance de référence dans l'air pur (ohms)
+float mq9Mv = 0;        // Pin voltage (mV)
+float mq9Rs = 0;        // Sensor resistance (ohms)
+float mq9R0 = 0;        // Reference resistance in clean air (ohms)
 float mq9Ratio = 0;     // Rs / R0
-float mq9Ppm = 0;       // estimation CO (ppm)
+float mq9Ppm = 0;       // Estimated CO (ppm)
 bool mq9Calibrated = false;
 
 // Hall
-float hallMv = 0;       // tension brute (mV)
-float hallBaseMv = 0;   // tension au repos (sans aimant)
-float hallDeltaMv = 0;  // écart par rapport au repos (mV), signe = polarité
+float hallMv = 0;       // Raw voltage (mV)
+float hallBaseMv = 0;   // Resting voltage without magnet (mV)
+float hallDeltaMv = 0;  // Offset from resting voltage (mV), sign = polarity
 
 // Infrared temperature
 bool irOk = false;
-float irObjectTemp = 0; // température de l'objet visé (°C)
+float irObjectTemp = 0; // Target object temperature (C)
 
 // Display
 int demoMode = 0;
@@ -170,11 +170,9 @@ void connectWiFi() {
   Serial.print("RSSI: ");    Serial.println(WiFi.RSSI());
 }
 
-// =====================================================
 // MQTT FUNCTIONS
-// =====================================================
 
-// Appelée à chaque message reçu sur un topic auquel on est abonné
+// Called on every message received on a subscribed topic
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
   String message;
 
@@ -219,13 +217,13 @@ void reconnectMQTT() {
 
   String clientId = "ESP32-" + String(GROUPE);
 
-  // Anonymous connection: no username or password needed
+  // Anonymous connection (no username or password)
   bool connected = mqttClient.connect(clientId.c_str());
 
   if (connected) {
     Serial.println("connected!");
 
-    // Subscription to the LED repository 
+    // Subscribe to LED topic
     mqttClient.subscribe(mqtt_topic_led);
     Serial.print("Subscribed to ");
     Serial.println(mqtt_topic_led);
@@ -234,6 +232,7 @@ void reconnectMQTT() {
     Serial.println(mqttClient.state());
   }
 }
+
 // BME680 ALTITUDE HELPER
 
 float bmeAltitude() 
@@ -252,14 +251,14 @@ void publishMQTT() {
 
   lastMQTT = now;
 
-  // If the sensor didn't mesure any value, the default is set to 0 
+  // Default to 0 if sensor has no data
   float temp = bmeHasData ? bme.temperature : 0.0f;
   float hum  = bmeHasData ? bme.humidity : 0.0f;
   float pres = bmeHasData ? (bme.pressure / 100.0f) : 0.0f;
   float gas  = bmeHasData ? (bme.gas_resistance / 1000.0f) : 0.0f;
   float alt  = bmeHasData ? bmeAltitude() : 0.0f;
 
-  //Write the json payload send to the MQTT broker to get display on the websocket.
+  // Build JSON payload sent to MQTT broker for websocket display
   String payload = "{";
   payload += "\"group\":\"" + String(GROUPE) + "\",";
   payload += "\"id\":" + String(mqttReadingID) + ",";
@@ -289,11 +288,7 @@ void publishMQTT() {
   }
 }
 
-
-// TMG3993 (LUX AND LUMINOSITY POURCENTAGE)
-
 // TMG3993 - LIGHT SENSOR
-
 
 void TMG(bool init = false) {
 
@@ -424,11 +419,9 @@ void readBME() {
   }
 }
 
-// =====================================================
-// MQ-9 (gaz : CO / gaz combustibles)
-// =====================================================
+// MQ-9 (gas: CO / combustible gases)
 
-// Lecture moyennée de la tension de sortie AO (en V, avant pont diviseur)
+// Averaged reading of A0 output voltage (in V, before voltage divider)
 float mq9ReadVout() {
   uint32_t acc = 0;
 
@@ -441,7 +434,7 @@ float mq9ReadVout() {
   return (mq9Mv / 1000.0f) * MQ9_DIVIDER;
 }
 
-// Résistance du capteur Rs à partir de la tension de sortie
+// Sensor resistance Rs from output voltage
 float mq9ComputeRs(float vout) {
   if (vout < 0.01f) return 0;
   if (vout >= MQ9_VCC) vout = MQ9_VCC - 0.01f;
@@ -449,7 +442,7 @@ float mq9ComputeRs(float vout) {
   return ((MQ9_VCC - vout) / vout) * MQ9_RL;
 }
 
-// Calibration dans l'air pur : à lancer capteur préchauffé (plusieurs minutes idéalement)
+// Clean air calibration (run after sensor warm-up)
 void mq9Calibrate() {
   float sum = 0;
 
@@ -470,7 +463,7 @@ void mq9Calibrate() {
   }
 }
 
-// Met à jour mq9Ppm (estimation CO) ; retourne la valeur en ppm
+// Update mq9Ppm (CO estimate) and return ppm value
 float mq9_gaz_sensor() {
   static unsigned long lastRead = 0;
 
@@ -492,7 +485,7 @@ float mq9_gaz_sensor() {
 
   mq9Ratio = mq9Rs / mq9R0;
 
-  // Approximation de la courbe CO du datasheet MQ-9 (loi de puissance)
+  // Power-law approximation of MQ-9 datasheet CO curve
   mq9Ppm = 599.65f * powf(mq9Ratio, -2.244f);
 
   if (mq9Ppm < 0) mq9Ppm = 0;
@@ -501,9 +494,7 @@ float mq9_gaz_sensor() {
   return mq9Ppm;
 }
 
-// =====================================================
-// EFFET HALL (champ magnétique)
-// =====================================================
+// HALL EFFECT (magnetic field)
 
 float hallReadMv() {
   uint32_t acc = 0;
@@ -515,7 +506,7 @@ float hallReadMv() {
   return (float)acc / HALL_OVERSAMPLE;
 }
 
-// Mesure de la tension au repos (sans aimant à proximité)
+// Measure resting voltage without magnet nearby
 void hallCalibrate() {
   float sum = 0;
 
@@ -531,7 +522,7 @@ void hallCalibrate() {
   Serial.println(" mV");
 }
 
-// Met à jour hallDeltaMv (écart au repos, signe = polarité) et le retourne
+// Update hallDeltaMv (offset from rest, sign = polarity) and return it
 float Effet_hall_sensor() {
   static unsigned long lastRead = 0;
 
@@ -544,17 +535,15 @@ float Effet_hall_sensor() {
   hallMv = hallReadMv();
   hallDeltaMv = hallMv - hallBaseMv;
 
-  // Zone morte pour éviter le bruit autour de zéro
+  // Deadband to filter noise around zero
   if (fabsf(hallDeltaMv) < 3.0f) hallDeltaMv = 0;
 
   return hallDeltaMv;
 }
 
-// =====================================================
-// TEMPERATURE INFRAROUGE (MLX90614, I2C)
-// =====================================================
+// INFRARED TEMPERATURE (MLX90614, I2C)
 
-// Lecture d'un registre RAM 16 bits du MLX90614 (SMBus), convertie en °C
+// Read 16-bit RAM register from MLX90614 (SMBus) and convert to C
 bool mlxReadTemp(uint8_t reg, float &tempC) {
   Wire1.beginTransmission(MLX_ADDR);
   Wire1.write(reg);
@@ -565,11 +554,11 @@ bool mlxReadTemp(uint8_t reg, float &tempC) {
 
   uint8_t lo = Wire1.read();
   uint8_t hi = Wire1.read();
-  Wire1.read(); // PEC ignoré
+  Wire1.read(); // Ignore PEC byte
 
   uint16_t raw = ((uint16_t)hi << 8) | lo;
 
-  // Bit 15 à 1 = flag d'erreur
+  // Bit 15 = error flag
   if (raw & 0x8000) return false;
 
   tempC = raw * 0.02f - 273.15f;
@@ -585,7 +574,7 @@ void initIR() {
   Serial.println(irOk ? "MLX90614 detected" : "MLX90614 not detected");
 }
 
-// Met à jour irObjectTemp (température de l'objet visé) et la retourne
+// Update irObjectTemp (target object temperature) and return it
 float temperature_infrarouge() {
   static unsigned long lastRead = 0;
 
@@ -599,7 +588,7 @@ float temperature_infrarouge() {
 
   float t;
 
-  // 0x07 = température objet (Tobj1)
+  // 0x07 = object temperature (Tobj1)
   if (mlxReadTemp(0x07, t)) {
     irObjectTemp = t;
   }
@@ -609,7 +598,7 @@ float temperature_infrarouge() {
 
 // LORA
 
-//Using SPI protocol
+// Using SPI protocol
 void startLoRA() {SPI.begin(LoRa_SCK,LoRa_MISO,LoRa_MOSI,LoRa_NSS);
 
   int etat = radio.begin(FREQUENCE);
@@ -626,7 +615,7 @@ void startLoRA() {SPI.begin(LoRa_SCK,LoRa_MISO,LoRa_MOSI,LoRa_NSS);
   }
 }
 
-// Format : groupe,id,temperature,humidité,pression,gaz,altitude,lux,luminosité(%),mq9,ir,hall
+// Format: group,id,temperature,humidity,pressure,gas,altitude,lux,brightness(%),mq9,ir,hall
 void sendReadings() {
   if (!loraOk || !bmeHasData) return;
 
@@ -751,29 +740,30 @@ void show_tmp_infrarouge() {
 }
 
 
-//SETUP
+// SETUP
 void setup() {
-  Serial.begin(115200); //115200 best suited for esp32 Heltec LORA V3
+  Serial.begin(115200); // 115200 baud suited for ESP32 Heltec LoRa V3
 
   // Power
   pinMode(Vext, OUTPUT);
   digitalWrite(Vext, LOW);
 
-  // LED blanche is set to LOW at the start and the control by Websocket
+  // White LED set to LOW at startup, controlled via websocket
   pinMode(led_blanche, OUTPUT);
   digitalWrite(led_blanche, LOW);
 
   delay(100);
 
-  // Start the Wifi connection
+  // Start WiFi connection
   connectWiFi();
 
-  // Try to connect to MQTT
+  // Connect to MQTT
   mqttClient.setServer(mqtt_server, mqtt_port);
   mqttClient.setCallback(mqttCallback);
   mqttClient.setBufferSize(512);
 
   reconnectMQTT();
+
   // OLED
   display.init();
   display.setTextAlignment(TEXT_ALIGN_LEFT);
@@ -784,15 +774,15 @@ void setup() {
   analogSetPinAttenuation(HALL_PIN, ADC_11db);
   analogSetPinAttenuation(MQ9_PIN, ADC_11db);
 
-  // LAUNCH I²C
+  // I2C
   Wire1.begin(I2C_SDA, I2C_SCL);
 
-  //SENSORS
+  // SENSORS
   TMG(true);
   initBME();
   initIR();
 
-  // Calibrate hall effect : no magnet at the beginning and clean air with MQ9
+  // Calibrate Hall sensor (no magnet) and MQ9 (clean air)
   hallCalibrate();
   mq9Calibrate();
 
@@ -807,9 +797,7 @@ void setup() {
   Serial.println("------------------------");
 }
 
-// =====================================================
 // LOOP
-// =====================================================
 
 void loop() {
   // WiFi
@@ -817,27 +805,27 @@ void loop() {
     connectWiFi();
   }
 
-  // TRY TO connect to MQTT until it is done
+  // Reconnect to MQTT if disconnected
   if (!mqttClient.connected()) {
     reconnectMQTT();
   }
   mqttClient.loop();
 
-  // read Sensors
+  // Read sensors
   TMG();
   readBME();
   Effet_hall_sensor();
   mq9_gaz_sensor();
   temperature_infrarouge();
 
-  // Communications LORA AND MQTT
+  // LoRa and MQTT communications
   publishMQTT();
   sendReadings();
 
   // OLED
   unsigned long now = millis();
 
-  //Change the ESP32 page every display interval using demoMode number
+  // Switch OLED page every display interval using demoMode
   if (now - lastDraw >= DISPLAY_INTERVAL) {
     lastDraw = now;
 
